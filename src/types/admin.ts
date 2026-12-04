@@ -1,5 +1,7 @@
 // Mirrors the admin/auth/scraper/subtitle schemas in app/schemas.py and app/routers/scraper.py.
 
+import type { Movie } from './movie'
+
 export interface AdminUser {
   id: number
   email: string
@@ -33,6 +35,9 @@ export interface ScraperState {
   total_queued: number
   errors: ScraperError[]
   error_count?: number
+  /** Optional extended telemetry if backend embeds external CLI crawler stats in /api/scrape/status. */
+  crawls?: unknown
+  crawlers?: unknown
 }
 
 export interface RecentMovie {
@@ -152,4 +157,126 @@ export interface SubtitleBatchCreated {
   skipped: number
   skipped_details: Record<string, string>
   job_ids: number[]
+}
+
+export interface StreamSweepResult {
+  checked: number
+  dead: number
+  refreshed: number
+  failed: number
+}
+
+export interface StreamSweepStatus {
+  is_running: boolean
+  last_started_at: string | null
+  last_finished_at: string | null
+  last_result: StreamSweepResult | null
+  enabled: boolean
+  interval_minutes: number
+  sources: string[]
+}
+
+export interface StreamSweepTriggerResponse {
+  status?: string
+  message?: string
+}
+
+export interface AutoCrawlFlixKissResult {
+  found: number
+  saved: number
+  no_stream: number
+  failed: number
+}
+
+export interface FawesomeWatchResult {
+  listed?: number
+  new?: number
+  new_stored?: number
+  rechecked?: number
+  recheck_stored?: number
+  failed?: number
+  error?: string
+}
+
+export interface AutoCrawlStatus {
+  is_running: boolean
+  last_started_at: string | null
+  last_finished_at: string | null
+  last_result: {
+    flixkiss?: AutoCrawlFlixKissResult
+    fawesome?: FawesomeWatchResult
+  } | null
+  enabled: boolean
+  interval_minutes: number
+  sources: string[]
+  flixkiss_pages: number
+}
+
+export interface FawesomeWatchStatus {
+  is_running: boolean
+  last_started_at: string | null
+  last_finished_at: string | null
+  last_result: FawesomeWatchResult | null
+  enabled: boolean
+  interval_minutes: number
+}
+
+export type RefreshStreamResponse =
+  | Movie
+  | {
+      status?: string
+      message?: string
+      movie?: Movie
+      m3u8_url?: string
+    }
+
+export interface SingleScrapeResponse {
+  status: string
+  message?: string
+  tmdb_id?: string
+  movie?: Partial<Movie>
+}
+
+export interface SourceSyncCount {
+  key: string
+  db: number
+  site: number | null
+  withStream?: number | null
+}
+
+export interface CategorySyncCount {
+  key: string
+  db: number
+  site: number | null
+  sitePages?: number | null
+}
+
+export interface NormalizedScrapeCount {
+  totalInDb: number
+  siteTotal: number | null
+  siteName: string | null
+  withStream: number | null
+  withoutStream: number | null
+  sources: SourceSyncCount[]
+  categories: CategorySyncCount[]
+}
+
+export interface CrawlerProgress {
+  key: 'flixkiss' | 'fawesome'
+  label: string
+  isRunning: boolean
+  status: string | null
+  processed: number
+  total: number | null
+  saved: number
+  noStream: number
+  failed: number
+  rate: string | number | null
+  etaHours?: number | null
+  updated: string | null
+}
+
+export interface NormalizedCrawls {
+  flixkiss: CrawlerProgress | null
+  fawesome: CrawlerProgress | null
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { categoryLabel, formatClock, formatRating, initials, parseRating } from './format'
+import { categoryLabel, formatClock, formatRating, hasStream, initials, parseRating } from './format'
 import { fawesomeMasterUrl, streamCandidates, subtitleTracks } from './media'
 import { pageWindow } from './pagination'
 import { safeNext } from './redirect'
@@ -53,8 +53,12 @@ describe('media', () => {
     expect(c[1].url).toBe('/api/movies/7/play.m3u8')
   })
 
-  it('never offers a source without a stream, and never exposes the raw upstream URL', () => {
+  it('never offers a source without a stream, when stream_ok is false, or raw upstream URLs', () => {
+    expect(hasStream(makeMovie({ m3u8_url: 'https://cdn.example/x.m3u8', stream_ok: null }))).toBe(true)
+    expect(hasStream(makeMovie({ m3u8_url: 'https://cdn.example/x.m3u8', stream_ok: true }))).toBe(true)
+    expect(hasStream(makeMovie({ m3u8_url: 'https://cdn.example/x.m3u8', stream_ok: false }))).toBe(false)
     expect(streamCandidates(makeMovie({ m3u8_url: '' }))).toEqual([])
+    expect(streamCandidates(makeMovie({ m3u8_url: 'https://cdn.example/x.m3u8', stream_ok: false }))).toEqual([])
     const c = streamCandidates(makeMovie({ m3u8_url: 'https://cdn.example/x.m3u8' }))
     expect(c.every((s) => s.url.startsWith('/api/'))).toBe(true)
   })

@@ -15,6 +15,8 @@ interface VideoPlayerProps {
   poster?: string
   title: string
   autoPlay?: boolean
+  /** Called once, when playback first starts. */
+  onStart?: () => void
 }
 
 type Menu = null | 'settings'
@@ -35,8 +37,13 @@ function levelLabel(level: Level): string {
   return 'Level'
 }
 
-export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = false }: VideoPlayerProps) {
+export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = false, onStart }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const onStartRef = useRef(onStart)
+  const startReported = useRef(false)
+  useEffect(() => {
+    onStartRef.current = onStart
+  }, [onStart])
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<HlsType | null>(null)
   const trackEls = useRef<Array<HTMLTrackElement | null>>([])
@@ -155,6 +162,10 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
       play: () => {
         setPlaying(true)
         setStarted(true)
+        if (!startReported.current) {
+          startReported.current = true
+          onStartRef.current?.()
+        }
       },
       pause: () => setPlaying(false),
       waiting: () => setWaiting(true),

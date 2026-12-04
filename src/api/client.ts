@@ -86,25 +86,51 @@ export function onUnauthorized(fn: UnauthorizedListener) {
   }
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
+export const LONG_REQUEST_TIMEOUT_MS = 120_000
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   query?: Query
   body?: unknown
   signal?: AbortSignal
+  /** Request timeout in milliseconds (0 disables timeout). */
+  timeoutMs?: number
   /** Whether a 401 means "session ended" (fires the listeners). Defaults to true for protected prefixes. */
   authenticated?: boolean
 }
 
 const AUTH_PREFIXES = ['/api/admin', '/api/scrape', '/api/subtitle-jobs']
 
+function isAbortError(err: unknown): boolean {
+  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError'
+}
+
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', query, body, signal } = opts
+  const { method = 'GET', query, body, signal, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = opts
   const authenticated = opts.authenticated ?? AUTH_PREFIXES.some((p) => path.startsWith(p))
+
+  const controller = new AbortController()
+  let timedOut = false
+  const onCallerAbort = () => controller.abort(signal?.reason)
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason)
+    else signal.addEventListener('abort', onCallerAbort, { once: true })
+  }
+  const timer =
+    timeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          timedOut = true
+          controller.abort()
+        }, timeoutMs)
+      : undefined
+
   let res: Response
+  let text: string
   try {
     res = await fetch(apiUrl(path, query), {
       method,
-      signal,
+      signal: controller.signal,
       credentials: 'include',
       headers: {
         Accept: 'application/json',
@@ -112,14 +138,20 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
+    text = res.status === 204 ? '' : await res.text()
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    if (timedOut) {
+      throw new ApiError(408, 'Request timed out. The server took too long to respond.')
+    }
+    if (isAbortError(err) || signal?.aborted) throw err
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.')
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer)
+    signal?.removeEventListener('abort', onCallerAbort)
   }
 
   if (res.status === 204) return undefined as T
 
-  const text = await res.text()
   let data: unknown = undefined
   if (text) {
     try {

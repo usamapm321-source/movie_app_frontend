@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Captions, Clock, ExternalLink, Film, Star } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import { moviesApi } from '@/api/movies'
 import { useMovie, useRelatedMovies } from '@/hooks/queries'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { VideoPlayer } from '@/components/player/VideoPlayer'
@@ -110,7 +111,7 @@ export function MoviePage() {
         </div>
 
         {hasStream(movie) ? (
-          <VideoPlayer key={movie.tmdb_id} sources={sources} tracks={tracks} poster={movie.backdrop_url || movie.poster_url} title={movie.title} autoPlay={autoplay} />
+          <VideoPlayer key={movie.tmdb_id} sources={sources} tracks={tracks} poster={movie.backdrop_url || movie.poster_url} title={movie.title} autoPlay={autoplay} onStart={() => void moviesApi.recordView(movie.tmdb_id).catch(() => {})} />
         ) : (
           <NoStream movie={movie} />
         )}

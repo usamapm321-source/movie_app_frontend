@@ -79,6 +79,16 @@ export function StaticMovieRow({ title, movies, seeAllHref }: { title: string; m
   )
 }
 
+export function MovieRowSkeleton({ title }: { title: string }) {
+  return (
+    <RowShell title={title}>
+      {Array.from({ length: 8 }, (_, i) => (
+        <MovieCardSkeleton key={i} className={`${cardWidth} shrink-0`} />
+      ))}
+    </RowShell>
+  )
+}
+
 interface QueryMovieRowProps {
   title: string
   query: MovieQuery

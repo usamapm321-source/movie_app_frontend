@@ -41,6 +41,14 @@ export interface Movie {
   is_active: boolean
   proxied_stream_url: string
   direct_play_url: string
+  /** false: the stream is broken and the source has none either (such movies are left out of public lists). */
+  stream_ok: boolean | null
+  /** Plays in this app. */
+  views: number
+  /** 0-100, all-time popularity (audience size, rating, plays); null until scored. */
+  popularity_score: number | null
+  /** 0-100, popular right now (TMDB buzz, recent plays, new release); null until scored. */
+  trending_score: number | null
   scraped_at: string | null
   updated_at: string | null
 }
@@ -51,6 +59,20 @@ export interface MovieList {
   total: number
   total_pages: number
   movies: Movie[]
+}
+
+/** GET /api/movies/home: banner and rows, built by the backend so no movie appears twice on the page. */
+export interface HomeRow {
+  key: string
+  title: string
+  /** Browse URL for "See all". */
+  href: string
+  movies: Movie[]
+}
+
+export interface HomePageData {
+  featured: Movie[]
+  rows: HomeRow[]
 }
 
 export interface FacetItem {
@@ -65,7 +87,9 @@ export interface MovieFacets {
   genres: FacetItem[]
 }
 
-export type MovieSortField = 'scraped_at' | 'updated_at' | 'title' | 'year' | 'rating'
+/** trending / popular: automatic scores computed by the backend (re-taken every 24 hours, fixed in between), best first with order=desc. */
+// relevance: best search match first (exact title, title contains it, description only), then trending
+export type MovieSortField = 'relevance' | 'trending' | 'popular' | 'scraped_at' | 'updated_at' | 'title' | 'year' | 'rating'
 export type SortOrder = 'asc' | 'desc'
 
 export interface MovieQuery {
@@ -80,4 +104,7 @@ export interface MovieQuery {
   status?: 'active' | 'inactive' | 'all'
   sort?: MovieSortField
   order?: SortOrder
+  /** Released in or after / in or before this year. */
+  min_year?: number
+  max_year?: number
 }

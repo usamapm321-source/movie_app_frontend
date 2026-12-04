@@ -39,8 +39,8 @@ export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] ?? source.charAt(0).toUpperCase() + source.slice(1)
 }
 
-export function hasStream(movie: Pick<Movie, 'm3u8_url'>): boolean {
-  return Boolean(movie.m3u8_url && movie.m3u8_url.trim())
+export function hasStream(movie: Pick<Movie, 'm3u8_url'> & { stream_ok?: boolean | null }): boolean {
+  return Boolean(movie.m3u8_url && movie.m3u8_url.trim()) && movie.stream_ok !== false
 }
 
 /** Seconds -> "1:02:03" / "4:05". */
@@ -56,20 +56,25 @@ export function formatClock(totalSeconds: number): string {
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
+function parseTimestamp(iso: string | null | undefined): Date | null {
+  if (!iso) return null
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(iso) ? iso.replace(' ', 'T') : iso
+  const d = new Date(normalized)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 export function formatDate(iso: string | null | undefined, withTime = false): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
+  const d = parseTimestamp(iso)
+  if (!d) return '—'
   return (withTime ? dateTimeFmt : dateFmt).format(d)
 }
 
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
 
 export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
-  if (!iso) return '—'
-  const t = new Date(iso).getTime()
-  if (Number.isNaN(t)) return '—'
-  const diff = (t - now) / 1000
+  const d = parseTimestamp(iso)
+  if (!d) return '—'
+  const diff = (d.getTime() - now) / 1000
   const abs = Math.abs(diff)
   if (abs < 60) return rtf.format(Math.round(diff), 'second')
   if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute')

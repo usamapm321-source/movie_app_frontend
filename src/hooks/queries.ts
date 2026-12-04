@@ -7,9 +7,15 @@ export const queryKeys = {
   movie: (id: string) => ['movies', 'detail', id] as const,
   related: (id: string) => ['movies', 'related', id] as const,
   facets: ['movies', 'facets'] as const,
+  home: ['movies', 'home'] as const,
   session: ['auth', 'session'] as const,
   stats: ['admin', 'stats'] as const,
   scraperStatus: ['admin', 'scraper-status'] as const,
+  scrapeCount: ['admin', 'scrape-count'] as const,
+  streamSweepStatus: ['admin', 'streams', 'status'] as const,
+  autoCrawlStatus: ['admin', 'auto-crawl', 'status'] as const,
+  fawesomeWatchStatus: ['admin', 'fawesome-watch', 'status'] as const,
+  crawls: ['admin', 'crawls'] as const,
   subtitleJobs: (q: object) => ['admin', 'subtitle-jobs', q] as const,
   admins: ['admin', 'users'] as const,
 }
@@ -37,6 +43,15 @@ export function useRelatedMovies(id: string | undefined) {
     queryKey: queryKeys.related(id ?? ''),
     queryFn: ({ signal }) => moviesApi.related(id!, 12, signal),
     enabled: Boolean(id),
+  })
+}
+
+/** The home page's banner and rows (ranked and de-duplicated by the backend). */
+export function useHome() {
+  return useQuery({
+    queryKey: queryKeys.home,
+    queryFn: ({ signal }) => moviesApi.home(signal),
+    staleTime: 2 * 60_000,
   })
 }
 

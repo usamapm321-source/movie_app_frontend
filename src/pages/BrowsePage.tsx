@@ -13,8 +13,12 @@ import { categoryLabel, formatNumber, sourceLabel } from '@/lib/format'
 import type { MovieSortField, SortOrder } from '@/types/movie'
 
 const PAGE_SIZE = 30
+const DEFAULT_SORT = 'trending'
 
+// trending / popular are automatic scores from the backend (TMDB buzz, audience size, plays here, release date)
 const SORTS: Array<{ value: string; label: string; sort: MovieSortField; order: SortOrder }> = [
+  { value: 'trending', label: 'Trending', sort: 'trending', order: 'desc' },
+  { value: 'popular', label: 'Most popular', sort: 'popular', order: 'desc' },
   { value: 'scraped_at', label: 'Recently added', sort: 'scraped_at', order: 'desc' },
   { value: 'rating', label: 'Highest rated', sort: 'rating', order: 'desc' },
   { value: 'year', label: 'Newest release', sort: 'year', order: 'desc' },
@@ -28,7 +32,8 @@ export function BrowsePage() {
   const genre = params.get('genre') ?? ''
   const category = params.get('category') ?? ''
   const source = params.get('source') ?? ''
-  const sortKey = params.get('sort') ?? 'scraped_at'
+  const sortKey = params.get('sort') ?? DEFAULT_SORT
+  const minYear = Number.parseInt(params.get('min_year') ?? '', 10) || undefined
   const page = Math.max(1, Number.parseInt(params.get('page') ?? '1', 10) || 1)
   const sort = SORTS.find((s) => s.value === sortKey) ?? SORTS[0]
 
@@ -38,13 +43,20 @@ export function BrowsePage() {
     genre: genre || undefined,
     category: category || undefined,
     source: source || undefined,
+    min_year: minYear,
     sort: sort.sort,
     order: sort.order,
     page,
     limit: PAGE_SIZE,
   })
 
-  const heading = q ? `Results for “${q}”` : genre || (category ? categoryLabel(category) : source ? sourceLabel(source) : 'All movies')
+  // A search that finds nothing still leaves something to watch: what's trending, shown under the message
+  const noMatches = Boolean(q) && movies.isSuccess && !movies.isPlaceholderData && movies.data.total === 0
+  const fallback = useMovies({ sort: 'trending', order: 'desc', page: 1, limit: PAGE_SIZE }, { enabled: noMatches })
+
+  const heading = q
+    ? `Results for “${q}”`
+    : genre || (category ? categoryLabel(category) : source ? sourceLabel(source) : minYear ? 'New releases' : 'All movies')
   useDocumentTitle(q ? `Search: ${q}` : heading)
 
   useEffect(() => {
@@ -66,6 +78,7 @@ export function BrowsePage() {
     genre && { key: 'genre', label: genre },
     category && { key: 'category', label: categoryLabel(category) },
     source && { key: 'source', label: sourceLabel(source) },
+    minYear && { key: 'min_year', label: `Released ${minYear} or later` },
   ].filter(Boolean) as Array<{ key: string; label: string }>
 
   const data = movies.data
@@ -109,7 +122,7 @@ export function BrowsePage() {
             ))}
           </Select>
         ) : null}
-        <Select aria-label="Sort by" value={sort.value} onChange={(e) => update({ sort: e.target.value === 'scraped_at' ? '' : e.target.value })} className="w-auto min-w-40 sm:ml-auto">
+        <Select aria-label="Sort by" value={sort.value} onChange={(e) => update({ sort: e.target.value === DEFAULT_SORT ? '' : e.target.value })} className="w-auto min-w-40 sm:ml-auto">
           {SORTS.map((s) => (
             <option key={s.value} value={s.value}>
               {s.label}
@@ -145,17 +158,27 @@ export function BrowsePage() {
       ) : movies.isPending || !data ? (
         <MovieGridSkeleton count={18} />
       ) : data.movies.length === 0 ? (
-        <EmptyState
-          title={q ? 'No movies match your search' : 'No movies here yet'}
-          description={q ? 'Check the spelling or try a shorter title.' : 'Try removing a filter.'}
-          action={
-            activeFilters.length ? (
-              <Button variant="secondary" size="sm" onClick={() => setParams(new URLSearchParams())}>
-                Clear filters
-              </Button>
-            ) : undefined
-          }
-        />
+        <>
+          <EmptyState
+            title={q ? 'No movies match your search' : 'No movies here yet'}
+            description={q ? 'Check the spelling or try a shorter title.' : 'Try removing a filter.'}
+            action={
+              activeFilters.length ? (
+                <Button variant="secondary" size="sm" onClick={() => setParams(new URLSearchParams())}>
+                  Clear filters
+                </Button>
+              ) : undefined
+            }
+          />
+          {noMatches && (fallback.isPending || (fallback.data?.movies.length ?? 0) > 0) ? (
+            <section aria-labelledby="search-fallback" className="mt-12">
+              <h2 id="search-fallback" className="mb-6 text-xl font-semibold text-fg">
+                Trending movies you might like
+              </h2>
+              {fallback.data ? <MovieGrid movies={fallback.data.movies} /> : <MovieGridSkeleton count={12} />}
+            </section>
+          ) : null}
+        </>
       ) : (
         <div className={movies.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
           <MovieGrid movies={data.movies} />

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { ApiError, apiUrl, messageFromDetail, onUnauthorized, request } from './client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, LONG_REQUEST_TIMEOUT_MS, apiUrl, messageFromDetail, onUnauthorized, request } from './client'
 import { mockFetch } from '@/test/utils'
 
 describe('api client', () => {
@@ -50,4 +50,54 @@ describe('api client', () => {
     expect(messageFromDetail({ code: 'X', message: 'Structured' }, 'f')).toBe('Structured')
     expect(messageFromDetail(undefined, 'fallback')).toBe('fallback')
   })
+
+  it('allows >=90s for long-running requests and rejects with 408 on timeout', async () => {
+    expect(LONG_REQUEST_TIMEOUT_MS).toBeGreaterThanOrEqual(90_000)
+
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_input: RequestInfo | URL, init: RequestInit = {}) => {
+          return new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(new DOMException('The operation was aborted.', 'AbortError'))
+            })
+          })
+        }),
+      )
+
+      const pending = request('/api/scrape/catalog', { method: 'POST', timeoutMs: 500 })
+      const expectation = expect(pending).rejects.toMatchObject({
+        status: 408,
+        message: 'Request timed out. The server took too long to respond.',
+      })
+      await vi.advanceTimersByTimeAsync(500)
+      await expectation
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('propagates caller AbortSignal cancellation without treating it as timeout', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: RequestInfo | URL, init: RequestInit = {}) => {
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'))
+          })
+        })
+      }),
+    )
+
+    const controller = new AbortController()
+    const pending = request('/api/movies', { signal: controller.signal, timeoutMs: 10_000 })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })

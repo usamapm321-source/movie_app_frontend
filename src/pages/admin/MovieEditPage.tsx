@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Eye, EyeOff, ExternalLink, Info, Save, Trash2 } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, ExternalLink, Info, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { adminApi } from '@/api/admin'
 import { queryKeys, useFacets, useMovie } from '@/hooks/queries'
@@ -19,6 +19,7 @@ import { ConfirmDialog } from '@/components/ui/Dialog'
 import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/lib/errors'
 import { formatDate, hasStream, sourceLabel } from '@/lib/format'
+import { applyRefreshStreamResponse } from '@/lib/scraper'
 import type { Movie } from '@/types/movie'
 import type { MovieUpdate } from '@/types/admin'
 
@@ -79,8 +80,15 @@ export function MovieEditPage() {
   const { register, handleSubmit, control, reset, setError, watch, formState } = form
   const { errors, isDirty, dirtyFields } = formState
 
+  const loadedIdRef = useRef<string | null>(null)
   useEffect(() => {
-    if (movie) reset(toForm(movie))
+    if (!movie) return
+    if (loadedIdRef.current !== movie.tmdb_id) {
+      reset(toForm(movie))
+      loadedIdRef.current = movie.tmdb_id
+    } else {
+      reset(toForm(movie), { keepDirtyValues: true })
+    }
   }, [movie, reset])
 
   const save = useMutation({
@@ -115,6 +123,31 @@ export function MovieEditPage() {
       toast.success(`Movie is now ${updated.is_active ? 'active' : 'inactive'}.`)
     },
     onError: (err) => toast.error(errorMessage(err)),
+  })
+
+  const refreshStream = useMutation({
+    mutationFn: () => adminApi.refreshMovieStream(movie?.tmdb_id || id),
+    onSuccess: (res) => {
+      qc.setQueryData(queryKeys.movie(id), (prev: Movie | undefined) => applyRefreshStreamResponse(prev, res))
+      const hasFullMovie = Boolean(res && typeof res === 'object' && ('tmdb_id' in res || ('movie' in res && res.movie)))
+      if (!hasFullMovie) {
+        qc.invalidateQueries({ queryKey: queryKeys.movie(id) })
+      }
+      qc.invalidateQueries({ queryKey: ['movies', 'list'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'stats'] })
+      const msg =
+        res && typeof res === 'object' && 'message' in res && typeof res.message === 'string' && res.message
+          ? res.message
+          : 'Stream refreshed.'
+      toast.success(msg)
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 502 && err.message === 'Something went wrong on the server.') {
+        toast.error('Could not refresh stream from the source (502).')
+        return
+      }
+      toast.error(errorMessage(err))
+    },
   })
 
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -285,7 +318,15 @@ export function MovieEditPage() {
             <dl className="space-y-3 text-sm">
               <div className="flex justify-between gap-3">
                 <dt className="text-fg-subtle">Stream</dt>
-                <dd>{hasStream(movie) ? <Badge tone="ok">Available</Badge> : <Badge tone="warn">None</Badge>}</dd>
+                <dd>
+                  {hasStream(movie) ? (
+                    <Badge tone="ok">Available</Badge>
+                  ) : movie.m3u8_url?.trim() && movie.stream_ok === false ? (
+                    <Badge tone="danger">Broken</Badge>
+                  ) : (
+                    <Badge tone="warn">None</Badge>
+                  )}
+                </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-fg-subtle">Subtitle tracks</dt>
@@ -314,6 +355,23 @@ export function MovieEditPage() {
                 </div>
               ) : null}
             </dl>
+            <div className="mt-4 space-y-2 border-t border-ink-700 pt-4">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                loading={refreshStream.isPending}
+                onClick={() => refreshStream.mutate()}
+                icon={<RefreshCw className="h-4 w-4" />}
+              >
+                {refreshStream.isPending ? 'Refreshing stream...' : 'Refresh stream'}
+              </Button>
+              {refreshStream.isPending ? (
+                <p role="status" className="text-xs text-fg-subtle">
+                  Fetching a fresh stream from source (usually 10–40s)...
+                </p>
+              ) : null}
+            </div>
             <p className="mt-4 flex gap-2 rounded-lg bg-sky-500/10 p-3 text-xs leading-relaxed text-sky-200">
               <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               Streams, cast and subtitles are owned by the scrapers. Re-scraping this movie replaces its metadata with the source’s values.

@@ -41,7 +41,9 @@ export function MoviesPage() {
   const facets = useFacets()
 
   const sortParam = params.get('sort') as MovieSortField | null
-  const sort: MovieSortField = sortParam && SORTABLE.includes(sortParam) ? sortParam : 'scraped_at'
+  // While searching, best matches come first unless a column sort was picked
+  const sort: MovieSortField =
+    sortParam && SORTABLE.includes(sortParam) ? sortParam : params.get('search') ? 'relevance' : 'scraped_at'
   const order: SortOrder = params.get('order') === 'asc' ? 'asc' : 'desc'
   const page = Math.max(1, Number(params.get('page')) || 1)
   const limit = [10, 25, 50, 100].includes(Number(params.get('limit'))) ? Number(params.get('limit')) : 25
@@ -201,7 +203,15 @@ export function MoviesPage() {
                         </td>
                         <td className="px-3 py-2.5 tabular-nums text-fg-muted">{m.year || '—'}</td>
                         <td className="px-3 py-2.5 tabular-nums text-fg-muted">{formatRating(m.rating) ?? '—'}</td>
-                        <td className="px-3 py-2.5">{hasStream(m) ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">None</Badge>}</td>
+                        <td className="px-3 py-2.5">
+                          {hasStream(m) ? (
+                            <Badge tone="ok">Ready</Badge>
+                          ) : m.m3u8_url?.trim() && m.stream_ok === false ? (
+                            <Badge tone="danger">Broken</Badge>
+                          ) : (
+                            <Badge tone="warn">None</Badge>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5">{m.is_active ? <Badge tone="ok">Active</Badge> : <Badge tone="warn">Inactive</Badge>}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-fg-muted">{formatDate(m.scraped_at)}</td>
                         <td className="whitespace-nowrap px-3 py-2.5 text-fg-muted">{formatDate(m.updated_at)}</td>
