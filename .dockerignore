@@ -1,7 +1,15 @@
+.git
+.gitignore
+.gitattributes
 node_modules
 dist
+build
+coverage
 .env
 .env.*
-!.env.example
-coverage
 *.log
+deploy
+Dockerfile
+.dockerignore
+.vscode
+.idea
