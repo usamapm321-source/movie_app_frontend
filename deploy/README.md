@@ -30,7 +30,8 @@ Code travels as a git bundle. On your machine, from this repo:
 
 ```bash
 git fetch origin
-git bundle create movie-app-frontend.bundle deploy
+git switch deploy && git merge --ff-only origin/deploy    # bring in main first if needed: git merge main
+git bundle create movie-app-frontend.bundle refs/heads/deploy   # full ref: "deploy" is also a folder name
 scp movie-app-frontend.bundle root@173.212.241.165:/root/movie-app-frontend.bundle
 ```
 
@@ -40,7 +41,7 @@ On the server:
 
 ```bash
 cd /root/movie-app-frontend
-git fetch /root/movie-app-frontend.bundle deploy:refs/remotes/bundle/deploy
+git fetch bundle                    # remote "bundle" = /root/movie-app-frontend.bundle
 git reset --hard bundle/deploy      # this checkout only holds deploy builds; no local edits
 deploy/start.sh N+1                 # builds movie-app-frontend:N+1, stops N, starts N+1, waits for health
 ```
