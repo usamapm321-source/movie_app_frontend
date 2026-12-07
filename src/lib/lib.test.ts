@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { categoryLabel, formatClock, formatRating, hasStream, initials, parseRating } from './format'
-import { fawesomeMasterUrl, streamCandidates, subtitleTracks } from './media'
+import { audioOptions, fawesomeMasterUrl, streamCandidates, subtitleTracks } from './media'
 import { pageWindow } from './pagination'
 import { safeNext } from './redirect'
 import { makeMovie } from '@/test/utils'
@@ -72,6 +72,74 @@ describe('media', () => {
     expect(tracks.map((t) => t.src)).toEqual(['/api/subtitles/1/0', '/api/subtitles/1/1', '/api/generated-subtitles/1/ur'])
     expect(tracks.map((t) => t.label)).toEqual(['English', 'English (2)', 'Urdu (AI)'])
     expect(tracks[2].srcLang).toBe('ur')
+  })
+
+  it('sorts English subtitle tracks to the top while keeping other languages in order', () => {
+    const tracks = subtitleTracks([
+      { language: 'Spanish', language_code: 'es', url: '/api/subtitles/1/0' },
+      { language: 'Arabic', language_code: 'ar', url: '/api/subtitles/1/1' },
+      { language: 'English', language_code: 'en', url: '/api/subtitles/1/2' },
+      { language: 'English (SDH)', url: '/api/subtitles/1/3' },
+    ])
+    expect(tracks.map((t) => t.label)).toEqual(['English', 'English (SDH)', 'Spanish', 'Arabic'])
+  })
+
+  it('maps movie.audio_tracks via rebaseApiUrl and preserves Fawesome adaptive handling', () => {
+    const opts = audioOptions(
+      makeMovie({
+        tmdb_id: '42',
+        source: 'flixkiss',
+        audio_tracks: [
+          {
+            language: 'Hindi',
+            language_code: 'hi',
+            is_default: false,
+            play_url: 'http://api-host:8001/api/movies/42/play.m3u8?lang=hi',
+            proxied_stream_url: '',
+          },
+          {
+            language: 'English',
+            language_code: 'en',
+            is_default: true,
+            play_url: 'http://api-host:8001/api/movies/42/play.m3u8?lang=en',
+            proxied_stream_url: '',
+          },
+        ],
+      }),
+    )
+    expect(opts).toHaveLength(2)
+    expect(opts[0]).toMatchObject({
+      language: 'Hindi',
+      languageCode: 'hi',
+      isDefault: false,
+      sources: [{ url: '/api/movies/42/play.m3u8?lang=hi', label: 'Hindi' }],
+    })
+    expect(opts[1]).toMatchObject({
+      language: 'English',
+      languageCode: 'en',
+      isDefault: true,
+      sources: [{ url: '/api/movies/42/play.m3u8?lang=en', label: 'English' }],
+    })
+
+    const fawesomeOpts = audioOptions(
+      makeMovie({
+        tmdb_id: '7',
+        source: 'fawesome',
+        m3u8_url: 'https://cdn/a/hls-mi/s7.m3u8',
+        player_url: 'https://fawesome.tv/movies/7',
+        audio_tracks: [
+          {
+            language: 'English',
+            language_code: 'en',
+            is_default: true,
+            play_url: '/api/movies/7/play.m3u8?lang=en',
+            proxied_stream_url: '',
+          },
+        ],
+      }),
+    )
+    expect(fawesomeOpts[0].sources[0].label).toBe('Adaptive')
+    expect(fawesomeOpts[0].sources[1].url).toBe('/api/movies/7/play.m3u8?lang=en')
   })
 })
 

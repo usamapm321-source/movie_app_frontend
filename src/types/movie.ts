@@ -17,6 +17,16 @@ export interface SubtitleTrack {
   generated?: boolean
 }
 
+export interface AudioTrack {
+  language: string
+  language_code: string
+  flag?: string
+  server?: string
+  is_default: boolean
+  play_url: string
+  proxied_stream_url: string
+}
+
 export interface Movie {
   /** Primary key. A TMDB id for FlixKiss rows, the Fawesome id for Fawesome rows. */
   tmdb_id: string
@@ -37,6 +47,7 @@ export interface Movie {
   player_url: string
   download_url: string
   subtitles: SubtitleTrack[]
+  audio_tracks?: AudioTrack[]
   /** Admin switch: inactive movies are hidden from the public site. */
   is_active: boolean
   proxied_stream_url: string

@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type HlsType from 'hls.js'
 import type { ErrorData, Level } from 'hls.js'
 import {
-  AlertTriangle, Captions, Check, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, Volume1, Volume2, VolumeX,
+  AlertTriangle, Captions, Check, ChevronUp, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Search, Settings, Volume1, Volume2, VolumeX,
 } from 'lucide-react'
 import { API_BASE } from '@/api/client'
 import { cn, formatClock } from '@/lib/format'
-import type { PlayerTrack, StreamCandidate } from '@/lib/media'
+import type { AudioOption, PlayerTrack, StreamCandidate } from '@/lib/media'
 import { Spinner } from '@/components/ui/Spinner'
 
 interface VideoPlayerProps {
   sources: StreamCandidate[]
+  audioTracks?: AudioOption[]
   tracks?: PlayerTrack[]
   poster?: string
   title: string
@@ -19,9 +20,16 @@ interface VideoPlayerProps {
   onStart?: () => void
 }
 
-type Menu = null | 'settings'
+type Menu = null | 'settings' | 'subtitles'
+
+interface PendingRestore {
+  time: number
+  wasPlaying: boolean
+  rate: number
+}
 
 const HLS_TYPE = 'application/vnd.apple.mpegurl'
+const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 
 function describeHlsError(data: ErrorData): string {
   const d = String(data.details)
@@ -37,18 +45,34 @@ function levelLabel(level: Level): string {
   return 'Level'
 }
 
-export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = false, onStart }: VideoPlayerProps) {
+function defaultAudioIndex(audioTracks: AudioOption[]): number {
+  if (!audioTracks.length) return 0
+  const idx = audioTracks.findIndex((a) => a.isDefault)
+  return idx >= 0 ? idx : 0
+}
+
+function defaultSubtitleIndex(tracks: PlayerTrack[]): number {
+  if (!tracks.length) return -1
+  const en = tracks.findIndex((t) => t.srcLang?.toLowerCase() === 'en' || /\benglish\b/i.test(t.label))
+  return en >= 0 ? en : 0
+}
+
+export function VideoPlayer({ sources, audioTracks = [], tracks = [], poster, title, autoPlay = false, onStart }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const menuWrapRef = useRef<HTMLDivElement>(null)
   const onStartRef = useRef(onStart)
   const startReported = useRef(false)
   useEffect(() => {
     onStartRef.current = onStart
   }, [onStart])
+
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<HlsType | null>(null)
   const trackEls = useRef<Array<HTMLTrackElement | null>>([])
   const hideTimer = useRef<number | undefined>(undefined)
+  const pendingRestoreRef = useRef<PendingRestore | null>(null)
 
+  const [audioIndex, setAudioIndex] = useState(() => defaultAudioIndex(audioTracks))
   const [sourceIndex, setSourceIndex] = useState(0)
   const [attempt, setAttempt] = useState(0) // bump to reload after an error
   const [playing, setPlaying] = useState(false)
@@ -63,11 +87,20 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
   const [fullscreen, setFullscreen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [menu, setMenu] = useState<Menu>(null)
+  const [subtitleSearch, setSubtitleSearch] = useState('')
   const [levels, setLevels] = useState<Level[]>([])
   const [level, setLevel] = useState(-1)
   const [subtitle, setSubtitle] = useState(-1)
+  const [playbackRate, setPlaybackRate] = useState(1)
+  const playbackRateRef = useRef(1)
 
-  const source = sources[sourceIndex]
+  useEffect(() => {
+    playbackRateRef.current = playbackRate
+    if (videoRef.current) videoRef.current.playbackRate = playbackRate
+  }, [playbackRate])
+
+  const activeSources = audioTracks.length ? (audioTracks[audioIndex]?.sources ?? sources) : sources
+  const source = activeSources[sourceIndex]
 
   // ── Source attachment ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -81,8 +114,9 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
 
     const fallbackOrFail = (message: string) => {
       if (cancelled) return
-      if (sourceIndex < sources.length - 1) setSourceIndex((i) => i + 1)
+      if (sourceIndex < activeSources.length - 1) setSourceIndex((i) => i + 1)
       else {
+        pendingRestoreRef.current = null
         setError(message)
         setWaiting(false)
       }
@@ -105,13 +139,38 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
       const { default: Hls } = await import('hls.js/light')
       if (cancelled) return
       if (Hls.isSupported()) {
+        const pending = pendingRestoreRef.current
+        const startPosition = pending && pending.time > 0 ? pending.time : -1
         // Without autoplay only the manifest is fetched until the viewer presses play (saves proxy bandwidth)
-        const hls = new Hls({ enableWorker: true, backBufferLength: 60, autoStartLoad: autoPlay || started })
+        const hls = new Hls({
+          enableWorker: true,
+          backBufferLength: 60,
+          autoStartLoad: autoPlay || started || Boolean(pending?.wasPlaying),
+          ...(startPosition >= 0 ? { startPosition } : {}),
+        })
         hlsRef.current = hls
         let recoveredMedia = false
         hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
           setLevels(data.levels)
-          tryPlay()
+          const restore = pendingRestoreRef.current
+          if (restore) {
+            video.playbackRate = restore.rate
+            if (video.readyState >= 1) {
+              pendingRestoreRef.current = null
+              if (restore.time > 0 && Math.abs(video.currentTime - restore.time) > 0.5) {
+                video.currentTime =
+                  Number.isFinite(video.duration) && video.duration > 0
+                    ? Math.min(restore.time, video.duration)
+                    : restore.time
+              }
+            }
+            if (restore.wasPlaying) {
+              video.play().catch(() => setPlaying(false))
+            }
+          } else {
+            video.playbackRate = playbackRateRef.current
+            tryPlay()
+          }
         })
         hls.on(Hls.Events.LEVEL_SWITCHED, () => setLevel(hls.autoLevelEnabled ? -1 : hls.currentLevel))
         hls.on(Hls.Events.ERROR, (_e, data) => {
@@ -129,8 +188,13 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
         hls.attachMedia(video)
       } else if (nativeHls) {
         video.src = source.url
-        tryPlay()
+        if (pendingRestoreRef.current?.wasPlaying) {
+          video.play().catch(() => setPlaying(false))
+        } else {
+          tryPlay()
+        }
       } else {
+        pendingRestoreRef.current = null
         setError('Your browser cannot play this stream format (HLS).')
         setWaiting(false)
       }
@@ -171,7 +235,23 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
       waiting: () => setWaiting(true),
       playing: () => setWaiting(false),
       canplay: () => setWaiting(false),
-      loadedmetadata: () => setDuration(Number.isFinite(v.duration) ? v.duration : 0),
+      loadedmetadata: () => {
+        setDuration(Number.isFinite(v.duration) ? v.duration : 0)
+        const restore = pendingRestoreRef.current
+        if (restore) {
+          pendingRestoreRef.current = null
+          v.playbackRate = restore.rate
+          if (restore.time > 0 && Math.abs(v.currentTime - restore.time) > 0.5) {
+            v.currentTime =
+              Number.isFinite(v.duration) && v.duration > 0 ? Math.min(restore.time, v.duration) : restore.time
+          }
+          if (restore.wasPlaying) {
+            v.play().catch(() => setPlaying(false))
+          }
+        } else {
+          v.playbackRate = playbackRateRef.current
+        }
+      },
       durationchange: () => setDuration(Number.isFinite(v.duration) ? v.duration : 0),
       timeupdate: () => setTime(v.currentTime),
       progress: () => {
@@ -201,6 +281,19 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
+
+  // ── Close popovers on outside click ────────────────────────────────────────
+  useEffect(() => {
+    if (!menu) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (!menuWrapRef.current?.contains(e.target as Node)) {
+        setMenu(null)
+        setSubtitleSearch('')
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [menu])
 
   // ── Controls auto-hide ─────────────────────────────────────────────────────
   const revealControls = useCallback(() => {
@@ -259,6 +352,39 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
     setLevel(i)
   }
 
+  const chooseSpeed = (rate: number) => {
+    playbackRateRef.current = rate
+    if (videoRef.current) videoRef.current.playbackRate = rate
+    setPlaybackRate(rate)
+  }
+
+  const chooseAudio = (nextIndex: number) => {
+    if (nextIndex === audioIndex) {
+      setMenu(null)
+      return
+    }
+    const v = videoRef.current
+    pendingRestoreRef.current = {
+      time: v ? v.currentTime : time,
+      wasPlaying: Boolean(v && !v.paused && !v.ended),
+      rate: playbackRateRef.current,
+    }
+    setAudioIndex(nextIndex)
+    setSourceIndex(0)
+    setError(null)
+    setMenu(null)
+  }
+
+  const toggleMenu = (target: Exclude<Menu, null>) => {
+    setMenu((prev) => (prev === target ? null : target))
+    setSubtitleSearch('')
+  }
+
+  const toggleSubtitles = () => {
+    if (!tracks.length) return
+    setSubtitle((s) => (s === -1 ? defaultSubtitleIndex(tracks) : -1))
+  }
+
   const retry = () => {
     setError(null)
     setSourceIndex(0)
@@ -266,6 +392,13 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
   }
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key === 'Escape' && menu) {
+      e.preventDefault()
+      setMenu(null)
+      setSubtitleSearch('')
+      revealControls()
+      return
+    }
     if ((e.target as HTMLElement).closest('input, select, [role="menu"]')) return
     const handled = true
     switch (e.key) {
@@ -292,7 +425,7 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
         toggleFullscreen()
         break
       case 'c':
-        if (tracks.length) setSubtitle((s) => (s === -1 ? 0 : -1))
+        toggleSubtitles()
         break
       case 'Escape':
         setMenu(null)
@@ -305,6 +438,13 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
       revealControls()
     }
   }
+
+  const filteredTracks = useMemo(() => {
+    const q = subtitleSearch.trim().toLowerCase()
+    return tracks
+      .map((t, index) => ({ track: t, index }))
+      .filter(({ track }) => !q || track.label.toLowerCase().includes(q) || (track.srcLang?.toLowerCase().includes(q) ?? false))
+  }, [tracks, subtitleSearch])
 
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   const pct = (n: number) => (duration ? Math.min(100, (n / duration) * 100) : 0)
@@ -432,57 +572,130 @@ export function VideoPlayer({ sources, tracks = [], poster, title, autoPlay = fa
               {formatClock(time)} <span className="text-white/45">/ {formatClock(duration)}</span>
             </span>
 
-            <div className="ml-auto flex items-center gap-1">
+            <div ref={menuWrapRef} className="relative ml-auto flex items-center gap-1">
               {tracks.length ? (
-                <button
-                  type="button"
-                  className={cn(iconBtn, subtitle >= 0 && 'text-brand-400')}
-                  onClick={() => setSubtitle((s) => (s === -1 ? 0 : -1))}
-                  aria-label={subtitle >= 0 ? 'Turn off subtitles' : 'Turn on subtitles'}
-                  aria-pressed={subtitle >= 0}
-                >
-                  <Captions className="h-5 w-5" />
-                </button>
-              ) : null}
-
-              {levels.length > 1 || tracks.length ? (
-                <div className="relative">
+                <div className="flex items-center">
                   <button
                     type="button"
-                    className={iconBtn}
-                    onClick={() => setMenu((m) => (m ? null : 'settings'))}
-                    aria-label="Playback settings"
-                    aria-haspopup="menu"
-                    aria-expanded={menu === 'settings'}
+                    className={cn(iconBtn, subtitle >= 0 && 'text-brand-400')}
+                    onClick={toggleSubtitles}
+                    aria-label={subtitle >= 0 ? 'Turn off subtitles' : 'Turn on subtitles'}
+                    aria-pressed={subtitle >= 0}
                   >
-                    <Settings className="h-5 w-5" />
+                    <Captions className="h-5 w-5" />
                   </button>
-                  {menu === 'settings' ? (
-                    <div role="menu" className="scrollbar-thin absolute bottom-12 right-0 max-h-72 w-60 overflow-y-auto rounded-xl border border-white/10 bg-ink-900/95 p-2 text-sm shadow-2xl backdrop-blur">
-                      {levels.length > 1 ? (
-                        <>
-                          <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wider text-white/50">Quality</p>
-                          {[-1, ...levels.map((_, i) => i).sort((a, b) => (levels[b].bitrate ?? 0) - (levels[a].bitrate ?? 0))].map((i) => (
-                            <MenuItem key={`q${i}`} selected={level === i} onClick={() => chooseLevel(i)}>
-                              {i === -1 ? 'Auto' : levelLabel(levels[i])}
-                            </MenuItem>
-                          ))}
-                        </>
-                      ) : null}
-                      {tracks.length ? (
-                        <>
-                          <p className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-white/50">Subtitles</p>
-                          <MenuItem selected={subtitle === -1} onClick={() => setSubtitle(-1)}>
-                            Off
-                          </MenuItem>
-                          {tracks.map((t, i) => (
-                            <MenuItem key={t.src} selected={subtitle === i} onClick={() => setSubtitle(i)}>
-                              {t.label}
-                            </MenuItem>
-                          ))}
-                        </>
-                      ) : null}
-                    </div>
+                  <button
+                    type="button"
+                    className="inline-flex h-10 w-6 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white"
+                    onClick={() => toggleMenu('subtitles')}
+                    aria-label="Choose subtitle track"
+                    aria-haspopup="menu"
+                    aria-expanded={menu === 'subtitles'}
+                  >
+                    <ChevronUp className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : null}
+
+              <button
+                type="button"
+                className={cn(iconBtn, playbackRate !== 1 && 'w-auto gap-1 px-2.5')}
+                onClick={() => toggleMenu('settings')}
+                aria-label="Playback settings"
+                aria-haspopup="menu"
+                aria-expanded={menu === 'settings'}
+              >
+                <Settings className="h-5 w-5" />
+                {playbackRate !== 1 ? <span className="text-xs font-semibold tabular-nums text-brand-400">{playbackRate}x</span> : null}
+              </button>
+
+              {menu === 'subtitles' && tracks.length ? (
+                <div
+                  role="menu"
+                  aria-label="Subtitles"
+                  className="absolute bottom-12 right-0 flex max-h-80 w-64 flex-col rounded-xl border border-white/10 bg-ink-900/95 p-2 text-sm shadow-2xl backdrop-blur"
+                >
+                  <div className="mb-1.5 flex items-center justify-between px-2 pt-1">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-white/50">
+                      Subtitles ({tracks.length})
+                    </p>
+                  </div>
+                  <div className="relative mb-1.5 px-1">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={subtitleSearch}
+                      onChange={(e) => setSubtitleSearch(e.target.value)}
+                      placeholder="Filter subtitles…"
+                      aria-label="Filter subtitles"
+                      className="h-8 w-full rounded-lg border border-white/10 bg-black/40 pl-8 pr-2.5 text-xs text-white placeholder:text-white/40 focus:border-brand-400 focus:outline-none"
+                    />
+                  </div>
+                  <div className="scrollbar-thin overflow-y-auto">
+                    <MenuItem
+                      selected={subtitle === -1}
+                      onClick={() => {
+                        setSubtitle(-1)
+                        setMenu(null)
+                      }}
+                    >
+                      Off
+                    </MenuItem>
+                    {filteredTracks.length ? (
+                      filteredTracks.map(({ track: t, index }) => (
+                        <MenuItem
+                          key={t.src}
+                          selected={subtitle === index}
+                          onClick={() => {
+                            setSubtitle(index)
+                            setMenu(null)
+                          }}
+                        >
+                          {t.label}
+                        </MenuItem>
+                      ))
+                    ) : (
+                      <p className="px-2 py-2 text-xs text-white/50">No matching subtitles</p>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              {menu === 'settings' ? (
+                <div
+                  role="menu"
+                  aria-label="Playback settings"
+                  className="scrollbar-thin absolute bottom-12 right-0 max-h-80 w-60 overflow-y-auto rounded-xl border border-white/10 bg-ink-900/95 p-2 text-sm shadow-2xl backdrop-blur"
+                >
+                  {audioTracks.length > 1 ? (
+                    <>
+                      <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wider text-white/50">Audio</p>
+                      {audioTracks.map((a, i) => (
+                        <MenuItem key={a.key} selected={audioIndex === i} onClick={() => chooseAudio(i)}>
+                          {a.language}
+                        </MenuItem>
+                      ))}
+                    </>
+                  ) : null}
+
+                  <p className={cn('px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-white/50', audioTracks.length > 1 ? 'pt-2' : 'pt-1')}>
+                    Speed
+                  </p>
+                  {SPEED_PRESETS.map((rate) => (
+                    <MenuItem key={`speed-${rate}`} selected={playbackRate === rate} onClick={() => chooseSpeed(rate)}>
+                      {rate === 1 ? '1x (Normal)' : `${rate}x`}
+                    </MenuItem>
+                  ))}
+
+                  {levels.length > 1 ? (
+                    <>
+                      <p className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-white/50">Quality</p>
+                      {[-1, ...levels.map((_, i) => i).sort((a, b) => (levels[b].bitrate ?? 0) - (levels[a].bitrate ?? 0))].map((i) => (
+                        <MenuItem key={`q${i}`} selected={level === i} onClick={() => chooseLevel(i)}>
+                          {i === -1 ? 'Auto' : levelLabel(levels[i])}
+                        </MenuItem>
+                      ))}
+                    </>
                   ) : null}
                 </div>
               ) : null}

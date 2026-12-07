@@ -11,7 +11,7 @@ import { StaticMovieRow } from '@/components/movies/MovieRow'
 import { Badge, EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback'
 import { Button, ButtonLink } from '@/components/ui/Button'
 import { categoryLabel, formatDate, formatRating, hasStream, sourceLabel } from '@/lib/format'
-import { streamCandidates, subtitleTracks } from '@/lib/media'
+import { audioOptions, streamCandidates, subtitleTracks } from '@/lib/media'
 import type { Movie } from '@/types/movie'
 
 function BackButton() {
@@ -70,6 +70,7 @@ export function MoviePage() {
   useDocumentTitle(movie?.title)
 
   const sources = useMemo(() => (movie ? streamCandidates(movie) : []), [movie])
+  const audioTracks = useMemo(() => (movie ? audioOptions(movie) : []), [movie])
   const tracks = useMemo(() => subtitleTracks(movie?.subtitles), [movie])
   const autoplay = Boolean((location.state as { autoplay?: boolean } | null)?.autoplay)
 
@@ -111,7 +112,16 @@ export function MoviePage() {
         </div>
 
         {hasStream(movie) ? (
-          <VideoPlayer key={movie.tmdb_id} sources={sources} tracks={tracks} poster={movie.backdrop_url || movie.poster_url} title={movie.title} autoPlay={autoplay} onStart={() => void moviesApi.recordView(movie.tmdb_id).catch(() => {})} />
+          <VideoPlayer
+            key={movie.tmdb_id}
+            sources={sources}
+            audioTracks={audioTracks}
+            tracks={tracks}
+            poster={movie.backdrop_url || movie.poster_url}
+            title={movie.title}
+            autoPlay={autoplay}
+            onStart={() => void moviesApi.recordView(movie.tmdb_id).catch(() => {})}
+          />
         ) : (
           <NoStream movie={movie} />
         )}
