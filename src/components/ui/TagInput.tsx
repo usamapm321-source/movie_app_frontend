@@ -67,3 +67,6 @@ export function TagInput({ id, value, onChange, placeholder, normalize = (t) => 
     </div>
   )
 }
+
+/** The spec's name for the chip input; same component. */
+export { TagInput as ChipInput }

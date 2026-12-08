@@ -27,6 +27,17 @@ export interface AudioTrack {
   proxied_stream_url: string
 }
 
+/** A browse category the movie belongs to (GET /api/movies* `category_labels`, home `rows[].category`). */
+export interface CategoryLabel {
+  id: number
+  slug: string
+  name: string
+  /** An emoji, "" if none. */
+  icon: string
+  /** Hex colour, "" if none. */
+  color: string
+}
+
 export interface Movie {
   /** Primary key. A TMDB id for FlixKiss rows, the Fawesome id for Fawesome rows. */
   tmdb_id: string
@@ -50,6 +61,12 @@ export interface Movie {
   audio_tracks?: AudioTrack[]
   /** Admin switch: inactive movies are hidden from the public site. */
   is_active: boolean
+  /** Pinned to the home banner by an admin. */
+  is_featured?: boolean
+  /** Set by an admin, e.g. "PG-13"; "" when not set. */
+  age_rating?: string
+  /** Browse categories, in display order. */
+  category_labels?: CategoryLabel[]
   proxied_stream_url: string
   direct_play_url: string
   /** false: the stream is broken and the source has none either (such movies are left out of public lists). */
@@ -76,8 +93,34 @@ export interface MovieList {
 export interface HomeRow {
   key: string
   title: string
-  /** Browse URL for "See all". */
+  /** "See all" link: /browse?... for ranked rows, /category/{slug} for category rows. */
   href: string
+  /** ranked (the first four rows), category; tag / genre only on a server without categories. */
+  type?: 'ranked' | 'category' | 'tag' | 'genre' | (string & {})
+  category?: CategoryLabel | null
+  movies: Movie[]
+}
+
+/** GET /api/categories items. */
+export interface PublicCategory extends CategoryLabel {
+  description: string
+  /** Uploaded cover (WebP), "" if none: fall back to colour + icon. */
+  image_url: string
+  sort_order: number
+  show_on_discover: boolean
+  /** Playable movies in it. */
+  movie_count: number
+}
+
+export type CategorySortField = 'trending' | 'popular' | 'scraped_at' | 'title' | 'year' | 'rating'
+
+/** GET /api/categories/{slug} */
+export interface CategoryMoviesPage {
+  category: PublicCategory
+  page: number
+  limit: number
+  total: number
+  total_pages: number
   movies: Movie[]
 }
 

@@ -10,7 +10,7 @@ export const controlClasses =
 const withWidth = (className?: string) => cn(controlClasses, /(^|\s)(w-|min-w-|flex-1)/.test(className ?? '') ? '' : 'w-full', className)
 
 interface FieldProps {
-  label: string
+  label: ReactNode
   error?: string
   hint?: ReactNode
   className?: string

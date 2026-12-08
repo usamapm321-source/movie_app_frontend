@@ -41,19 +41,9 @@ export function HeroBanner({ movies }: { movies: Movie[] }) {
     >
       {/* Artwork layers (cross-fade) */}
       <div className="absolute inset-0 -z-10">
-        {movies.map((m, i) => {
-          const src = m.backdrop_url || m.poster_url
-          return src ? (
-            <img
-              key={m.tmdb_id}
-              src={src}
-              alt=""
-              aria-hidden="true"
-              loading={i === 0 ? 'eager' : 'lazy'}
-              className={cn('absolute inset-0 h-full w-full object-cover object-[center_20%] transition-opacity duration-1000', i === index ? 'opacity-100' : 'opacity-0')}
-            />
-          ) : null
-        })}
+        {movies.map((m, i) => (
+          <HeroArtwork key={m.tmdb_id} movie={m} active={i === index} eager={i === 0} />
+        ))}
         {!backdrop ? <div className="absolute inset-0 bg-gradient-to-br from-ink-700 via-ink-850 to-ink-950" /> : null}
         <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/55 to-ink-950/10" />
         <div className="absolute inset-0 bg-gradient-to-r from-ink-950/90 via-ink-950/35 to-transparent" />
@@ -110,6 +100,37 @@ export function HeroBanner({ movies }: { movies: Movie[] }) {
         ) : null}
       </div>
     </section>
+  )
+}
+
+/**
+ * One banner slide's artwork. A backdrop fills the banner; a movie with only a portrait poster gets the poster
+ * blurred as the background and shown sharp on the right (wide screens), instead of a stretched portrait.
+ */
+function HeroArtwork({ movie, active, eager }: { movie: Movie; active: boolean; eager: boolean }) {
+  const layer = cn('absolute inset-0 transition-opacity duration-1000', active ? 'opacity-100' : 'opacity-0')
+  if (movie.backdrop_url) {
+    return (
+      <img
+        src={movie.backdrop_url}
+        alt=""
+        aria-hidden="true"
+        loading={eager ? 'eager' : 'lazy'}
+        className={cn(layer, 'h-full w-full object-cover object-[center_20%]')}
+      />
+    )
+  }
+  if (!movie.poster_url) return null
+  return (
+    <div className={layer} aria-hidden="true" data-testid="hero-poster-fallback">
+      <img src={movie.poster_url} alt="" loading={eager ? 'eager' : 'lazy'} className="h-full w-full scale-125 object-cover opacity-60 blur-2xl" />
+      <img
+        src={movie.poster_url}
+        alt=""
+        loading={eager ? 'eager' : 'lazy'}
+        className="absolute right-[6%] top-1/2 hidden aspect-[2/3] h-[62%] -translate-y-[42%] rounded-xl object-cover shadow-2xl ring-1 ring-white/10 md:block"
+      />
+    </div>
   )
 }
 

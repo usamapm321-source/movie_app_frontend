@@ -1,21 +1,24 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import type { Movie, MovieQuery } from '@/types/movie'
+import type { CategoryLabel, Movie, MovieQuery } from '@/types/movie'
 import { useMovies } from '@/hooks/queries'
 import { useInViewOnce } from '@/hooks/useInView'
 import { ErrorState } from '@/components/ui/Feedback'
 import { MovieCard, MovieCardSkeleton } from './MovieCard'
+import { hexToRgb } from './categoryStyle'
 
 const cardWidth = 'w-[36vw] min-w-[128px] max-w-[176px] sm:w-[24vw] md:w-[18vw] lg:w-[13vw] xl:w-[11vw]'
 
 interface RowShellProps {
   title: string
   seeAllHref?: string
+  /** Category rows: icon before the heading and a thin accent in the category colour. */
+  category?: Pick<CategoryLabel, 'icon' | 'color'> | null
   children: React.ReactNode
 }
 
-function RowShell({ title, seeAllHref, children }: RowShellProps) {
+function RowShell({ title, seeAllHref, category, children }: RowShellProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ start: true, end: false })
 
@@ -46,7 +49,17 @@ function RowShell({ title, seeAllHref, children }: RowShellProps) {
   return (
     <section className="group/row relative" aria-label={title}>
       <div className="mb-3 flex items-end justify-between gap-4 px-4 sm:px-8 lg:px-12">
-        <h2 className="text-lg font-semibold tracking-tight text-fg sm:text-xl">{title}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-fg sm:text-xl">
+          {category && hexToRgb(category.color) ? (
+            <span className="h-5 w-1 shrink-0 rounded-full" style={{ backgroundColor: category.color }} aria-hidden="true" data-testid="row-accent" />
+          ) : null}
+          {category?.icon ? (
+            <span className="text-xl leading-none" aria-hidden="true">
+              {category.icon}
+            </span>
+          ) : null}
+          {title}
+        </h2>
         {seeAllHref ? (
           <Link to={seeAllHref} className="shrink-0 text-sm text-fg-muted hover:text-fg">
             See all
@@ -68,10 +81,20 @@ function RowShell({ title, seeAllHref, children }: RowShellProps) {
   )
 }
 
-export function StaticMovieRow({ title, movies, seeAllHref }: { title: string; movies: Movie[]; seeAllHref?: string }) {
+export function StaticMovieRow({
+  title,
+  movies,
+  seeAllHref,
+  category,
+}: {
+  title: string
+  movies: Movie[]
+  seeAllHref?: string
+  category?: Pick<CategoryLabel, 'icon' | 'color'> | null
+}) {
   if (!movies.length) return null
   return (
-    <RowShell title={title} seeAllHref={seeAllHref}>
+    <RowShell title={title} seeAllHref={seeAllHref} category={category}>
       {movies.map((m) => (
         <MovieCard key={m.tmdb_id} movie={m} className={`${cardWidth} shrink-0 snap-start`} />
       ))}

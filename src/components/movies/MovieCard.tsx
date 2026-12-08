@@ -16,10 +16,11 @@ export function RatingPill({ rating, className }: { rating: string; className?: 
   )
 }
 
-type CardMovie = Pick<Movie, 'tmdb_id' | 'title' | 'year' | 'rating' | 'genres' | 'poster_url' | 'm3u8_url'>
+type CardMovie = Pick<Movie, 'tmdb_id' | 'title' | 'year' | 'rating' | 'genres' | 'poster_url' | 'm3u8_url' | 'category_labels'>
 
 export function MovieCard({ movie, className }: { movie: CardMovie; className?: string }) {
   const genre = movie.genres?.[0]
+  const label = movie.category_labels?.[0]
   return (
     <Link
       to={`/movie/${encodeURIComponent(movie.tmdb_id)}`}
@@ -36,6 +37,16 @@ export function MovieCard({ movie, className }: { movie: CardMovie; className?: 
         {!movie.m3u8_url ? (
           <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-fg-muted">
             No stream
+          </span>
+        ) : null}
+        {label ? (
+          // Light touch: the first browse category, revealed on hover/focus only
+          <span
+            className="pointer-events-none absolute inset-x-2 bottom-2 truncate rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-fg opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            aria-hidden="true"
+          >
+            {label.icon ? `${label.icon} ` : ''}
+            {label.name}
           </span>
         ) : null}
       </div>

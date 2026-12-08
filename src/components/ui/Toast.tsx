@@ -3,15 +3,24 @@ import { CheckCircle2, AlertCircle, X } from 'lucide-react'
 import { cn } from '@/lib/format'
 
 type ToastTone = 'success' | 'error'
+
+export interface ToastOptions {
+  /** Second line, e.g. result counts or the server's detail. */
+  details?: ReactNode
+  /** Milliseconds; default about 6 s (errors a little longer). */
+  duration?: number
+}
+
 interface ToastItem {
   id: number
   tone: ToastTone
   message: string
+  details?: ReactNode
 }
 
 interface ToastApi {
-  success: (message: string) => void
-  error: (message: string) => void
+  success: (message: string, opts?: ToastOptions) => void
+  error: (message: string, opts?: ToastOptions) => void
 }
 
 const ToastContext = createContext<ToastApi | null>(null)
@@ -22,14 +31,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const dismiss = useCallback((id: number) => setItems((all) => all.filter((t) => t.id !== id)), [])
   const push = useCallback(
-    (tone: ToastTone, message: string) => {
+    (tone: ToastTone, message: string, opts: ToastOptions = {}) => {
       const id = nextId.current++
-      setItems((all) => [...all.slice(-3), { id, tone, message }])
-      window.setTimeout(() => dismiss(id), tone === 'error' ? 7000 : 4000)
+      // The same message twice in a row (e.g. several requests failing with 401) shows once
+      setItems((all) => [...all.filter((t) => t.message !== message).slice(-3), { id, tone, message, details: opts.details }])
+      window.setTimeout(() => dismiss(id), opts.duration ?? (tone === 'error' ? 8000 : 6000))
     },
     [dismiss],
   )
-  const api = useMemo<ToastApi>(() => ({ success: (m) => push('success', m), error: (m) => push('error', m) }), [push])
+  const api = useMemo<ToastApi>(
+    () => ({ success: (m, o) => push('success', m, o), error: (m, o) => push('error', m, o) }),
+    [push],
+  )
 
   return (
     <ToastContext.Provider value={api}>
@@ -49,7 +62,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : (
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
             )}
-            <p className="flex-1 text-fg">{t.message}</p>
+            <div className="min-w-0 flex-1">
+              <p className="text-fg">{t.message}</p>
+              {t.details ? <div className="mt-0.5 text-xs text-fg-muted">{t.details}</div> : null}
+            </div>
             <button type="button" onClick={() => dismiss(t.id)} className="text-fg-subtle hover:text-fg" aria-label="Dismiss">
               <X className="h-4 w-4" />
             </button>
