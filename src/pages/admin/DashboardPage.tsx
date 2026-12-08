@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Captions, CheckCircle2, Film, RefreshCw, XCircle } from 'lucide-react'
+import { CheckCircle2, EyeOff, Film, FolderX, PenLine, RefreshCw, Shapes, Star, XCircle } from 'lucide-react'
 import { adminApi } from '@/api/admin'
 import { queryKeys } from '@/hooks/queries'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
@@ -28,8 +28,8 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="Overview"
-        description="Live figures from the movie database."
+        title="Dashboard"
+        description="Live figures from the movie database. Each tile opens the matching movies."
         actions={
           <Button variant="outline" size="sm" onClick={() => stats.refetch()} loading={stats.isFetching} icon={<RefreshCw className="h-4 w-4" />}>
             Refresh
@@ -41,23 +41,48 @@ export function DashboardPage() {
         <ErrorState title="Could not load statistics" error={stats.error} onRetry={() => stats.refetch()} />
       ) : !s ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
+          {Array.from({ length: 8 }, (_, i) => (
             <Skeleton key={i} className="h-[118px] rounded-card" />
           ))}
         </div>
       ) : (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="Total movies" value={s.total_movies} icon={<Film className="h-5 w-5" />} />
+            <StatCard label="Total movies" value={s.total_movies} icon={<Film className="h-5 w-5" />} to="/admin/movies" />
             <StatCard
               label="Playable"
               value={s.with_stream}
               tone="ok"
               icon={<CheckCircle2 className="h-5 w-5" />}
               hint={s.total_movies ? `${Math.round((s.with_stream / s.total_movies) * 100)}% have a stream` : undefined}
+              to="/admin/movies?has_stream=true"
             />
-            <StatCard label="Without stream" value={s.without_stream} tone={s.without_stream ? 'warn' : 'default'} icon={<XCircle className="h-5 w-5" />} hint="Geo-restricted or not yet resolved" />
-            <StatCard label="Generated subtitles" value={s.generated_subtitles} icon={<Captions className="h-5 w-5" />} hint="Completed AI subtitle files" />
+            <StatCard label="Hidden" value={s.inactive ?? 0} icon={<EyeOff className="h-5 w-5" />} hint="Hidden by an admin" to="/admin/movies?status=inactive" />
+            <StatCard label="Featured" value={s.featured ?? 0} icon={<Star className="h-5 w-5" />} hint="Pinned to the home banner" to="/admin/movies?featured=true" />
+            <StatCard label="Edited" value={s.edited ?? 0} icon={<PenLine className="h-5 w-5" />} hint="Admin edits kept on re-scrapes" to="/admin/movies?edited=true" />
+            <StatCard
+              label="Uncategorized"
+              value={s.uncategorized ?? 0}
+              tone={s.uncategorized ? 'warn' : 'default'}
+              icon={<FolderX className="h-5 w-5" />}
+              hint="In no browse category"
+              to="/admin/movies?uncategorized=true"
+            />
+            <StatCard
+              label="Broken streams"
+              value={s.broken_streams ?? s.without_stream}
+              tone={(s.broken_streams ?? s.without_stream) ? 'danger' : 'default'}
+              icon={<XCircle className="h-5 w-5" />}
+              hint="No stream, or not found again"
+              to="/admin/movies?has_stream=false"
+            />
+            <StatCard
+              label="Categories"
+              value={s.categories === undefined ? '—' : `${formatNumber(s.active_categories ?? 0)} / ${formatNumber(s.categories)}`}
+              icon={<Shapes className="h-5 w-5" />}
+              hint="Active / total"
+              to="/admin/categories"
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
@@ -110,6 +135,7 @@ export function DashboardPage() {
                 ) : (
                   <p className="text-sm text-fg-subtle">No subtitle jobs have been queued.</p>
                 )}
+                <p className="mt-3 text-xs text-fg-subtle">{formatNumber(s.generated_subtitles)} generated subtitle files</p>
               </Panel>
               <Panel title="Top genres">
                 <BarList items={s.top_genres.slice(0, 6)} />

@@ -70,9 +70,31 @@ const STATUS_FALLBACK: Record<number, string> = {
   403: 'You do not have permission to do that.',
   404: 'Not found.',
   409: 'That conflicts with the current state.',
+  413: 'The file is too large. The limit is 10 MB.',
+  415: 'That file type is not supported. Use a JPEG, PNG, WebP or GIF image.',
   422: 'Some values are invalid.',
   429: 'Too many requests. Please wait a moment.',
   503: 'The service is temporarily unavailable.',
+}
+
+/** Builds the ApiError for a non-2xx response and notifies the 401 listeners. Shared by request() and upload(). */
+function failure(status: number, data: unknown, authenticated: boolean): ApiError {
+  const detail = data && typeof data === 'object' && 'detail' in data ? (data as { detail: unknown }).detail : data
+  const fallback =
+    STATUS_FALLBACK[status] ?? (status >= 500 ? 'Something went wrong on the server.' : `Request failed (${status}).`)
+  // 5xx bodies can be proxy/HTML noise; only surface a server-provided string message
+  const message = status >= 500 && typeof detail !== 'string' ? fallback : messageFromDetail(detail, fallback)
+  if (status === 401 && authenticated) unauthorizedListeners.forEach((fn) => fn())
+  return new ApiError(status, message, detail)
+}
+
+function parseBody(text: string): unknown {
+  if (!text) return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
 }
 
 type UnauthorizedListener = () => void
@@ -90,8 +112,9 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 export const LONG_REQUEST_TIMEOUT_MS = 120_000
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   query?: Query
+  /** JSON-encoded, except FormData, which is sent as multipart (the browser sets the boundary). */
   body?: unknown
   signal?: AbortSignal
   /** Request timeout in milliseconds (0 disables timeout). */
@@ -125,6 +148,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
         }, timeoutMs)
       : undefined
 
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
   let res: Response
   let text: string
   try {
@@ -134,9 +158,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
       credentials: 'include',
       headers: {
         Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
     })
     text = res.status === 204 ? '' : await res.text()
   } catch (err) {
@@ -152,23 +176,55 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
 
   if (res.status === 204) return undefined as T
 
-  let data: unknown = undefined
-  if (text) {
-    try {
-      data = JSON.parse(text)
-    } catch {
-      data = text
-    }
-  }
-
-  if (!res.ok) {
-    const detail = data && typeof data === 'object' && 'detail' in data ? (data as { detail: unknown }).detail : data
-    const fallback =
-      STATUS_FALLBACK[res.status] ?? (res.status >= 500 ? 'Something went wrong on the server.' : `Request failed (${res.status}).`)
-    // 5xx bodies can be proxy/HTML noise; only surface a server-provided string message
-    const message = res.status >= 500 && typeof detail !== 'string' ? fallback : messageFromDetail(detail, fallback)
-    if (res.status === 401 && authenticated) unauthorizedListeners.forEach((fn) => fn())
-    throw new ApiError(res.status, message, detail)
-  }
+  const data = parseBody(text)
+  if (!res.ok) throw failure(res.status, data, authenticated)
   return data as T
+}
+
+export interface UploadOptions {
+  /** Called with 0..1 as the file is sent. */
+  onProgress?: (fraction: number) => void
+  signal?: AbortSignal
+  /** Form field name; the API expects `file`. */
+  field?: string
+  method?: 'POST' | 'PUT'
+}
+
+/**
+ * Multipart upload through XMLHttpRequest, which (unlike fetch) reports upload progress. Same cookies, base URL
+ * and error mapping as request(); 413 and 415 always get a readable message, whatever the proxy sends back.
+ */
+export function upload<T>(path: string, file: Blob, opts: UploadOptions = {}): Promise<T> {
+  const { onProgress, signal, field = 'file', method = 'POST' } = opts
+  const authenticated = AUTH_PREFIXES.some((p) => path.startsWith(p))
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    const xhr = new XMLHttpRequest()
+    xhr.open(method, apiUrl(path))
+    xhr.withCredentials = true
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.total ? e.loaded / e.total : 0)
+    }
+    xhr.onload = () => {
+      const data = parseBody(xhr.status === 204 ? '' : xhr.responseText)
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(1)
+        resolve(data as T)
+        return
+      }
+      const err = failure(xhr.status, data, authenticated)
+      reject(xhr.status === 413 || xhr.status === 415 ? new ApiError(xhr.status, STATUS_FALLBACK[xhr.status], err.detail) : err)
+    }
+    xhr.onerror = () => reject(new ApiError(0, 'Cannot reach the server. Check your connection and try again.'))
+    xhr.ontimeout = () => reject(new ApiError(408, 'The upload timed out. Try again.'))
+    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    const form = new FormData()
+    form.append(field, file)
+    xhr.send(form)
+  })
 }

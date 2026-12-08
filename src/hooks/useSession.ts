@@ -21,7 +21,7 @@ export function useSession() {
     staleTime: 60_000,
     retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
   })
-  return { admin: query.data ?? null, isLoading: query.isLoading, error: query.error, refetch: query.refetch }
+  return { admin: query.data ?? null, isLoading: query.isLoading, error: query.error, refetch: query.refetch, isRefetching: query.isRefetching }
 }
 
 export function useLogout() {

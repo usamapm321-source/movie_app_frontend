@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { KeyRound, Plus, ShieldCheck } from 'lucide-react'
+import { KeyRound, Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { adminApi } from '@/api/admin'
 import { queryKeys } from '@/hooks/queries'
@@ -13,7 +13,7 @@ import { PageHeader } from '@/layouts/AdminLayout'
 import { Button } from '@/components/ui/Button'
 import { Checkbox, Field, Input } from '@/components/ui/Field'
 import { Badge, EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback'
-import { Dialog } from '@/components/ui/Dialog'
+import { ConfirmDialog, Dialog } from '@/components/ui/Dialog'
 import { useToast } from '@/components/ui/Toast'
 import { errorMessage } from '@/lib/errors'
 import { formatDate, formatRelative } from '@/lib/format'
@@ -116,12 +116,21 @@ export function AdminsPage() {
   const { admin: me } = useSession()
   const [creating, setCreating] = useState(false)
   const [resetting, setResetting] = useState<AdminUser | null>(null)
+  const [toDelete, setToDelete] = useState<AdminUser | null>(null)
 
   const admins = useQuery({ queryKey: queryKeys.admins, queryFn: ({ signal }) => adminApi.users(signal) })
   const update = useMutation({
     mutationFn: ({ id, ...body }: { id: number; is_active?: boolean; is_superuser?: boolean }) => adminApi.updateUser(id, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.admins }),
     onError: (e) => toast.error(errorMessage(e)),
+  })
+  const del = useMutation({
+    mutationFn: (a: AdminUser) => adminApi.deleteUser(a.id),
+    onSuccess: (_r, a) => {
+      toast.success(`${a.email} removed.`)
+      setToDelete(null)
+      qc.invalidateQueries({ queryKey: queryKeys.admins })
+    },
   })
 
   if (admins.isError && admins.error instanceof ApiError && admins.error.status === 403) {
@@ -173,6 +182,20 @@ export function AdminsPage() {
                         <Button variant={a.is_active ? 'outline' : 'secondary'} size="sm" disabled={busy} className={a.is_active ? 'text-red-300 hover:border-red-500/50 hover:bg-red-500/10' : undefined} onClick={() => update.mutate({ id: a.id, is_active: !a.is_active })}>
                           {a.is_active ? 'Deactivate' : 'Reactivate'}
                         </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          aria-label={`Delete ${a.email}`}
+                          onClick={() => {
+                            del.reset()
+                            setToDelete(a)
+                          }}
+                          className="text-fg-muted hover:bg-red-500/10 hover:text-red-300"
+                          icon={<Trash2 className="h-3.5 w-3.5" />}
+                        >
+                          Delete
+                        </Button>
                       </>
                     ) : null}
                   </div>
@@ -184,6 +207,20 @@ export function AdminsPage() {
       )}
       <CreateAdminDialog open={creating} onClose={() => setCreating(false)} />
       <ResetPasswordDialog admin={resetting} onClose={() => setResetting(null)} />
+      <ConfirmDialog
+        open={Boolean(toDelete)}
+        title="Delete administrator?"
+        description={
+          <>
+            Permanently remove <strong className="text-fg">{toDelete?.email}</strong>? Their active sessions will end immediately.
+          </>
+        }
+        confirmLabel="Delete account"
+        loading={del.isPending}
+        error={del.isError ? errorMessage(del.error) : null}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => toDelete && del.mutate(toDelete)}
+      />
     </>
   )
 }

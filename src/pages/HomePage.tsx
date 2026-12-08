@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { useHome } from '@/hooks/queries'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { HeroBanner, HeroFallback, HeroSkeleton } from '@/components/movies/HeroBanner'
@@ -15,7 +14,8 @@ export function HomePage() {
   useDocumentTitle('Home')
   const home = useHome()
   const data = home.data
-  const heroMovies = useMemo(() => (data?.featured ?? []).filter((m) => m.backdrop_url), [data])
+  // Featured movies without a backdrop are shown too: the banner falls back to their poster
+  const heroMovies = data?.featured ?? []
 
   if (home.isError) {
     return (
@@ -38,7 +38,9 @@ export function HomePage() {
       {home.isPending ? <HeroSkeleton /> : heroMovies.length ? <HeroBanner movies={heroMovies} /> : <HeroFallback />}
       <div className="relative z-10 -mt-10 space-y-10 sm:-mt-14 sm:space-y-12">
         {data
-          ? data.rows.map((r) => <StaticMovieRow key={r.key} title={r.title} movies={r.movies} seeAllHref={r.href} />)
+          ? data.rows.map((r) => (
+              <StaticMovieRow key={r.key} title={r.title} movies={r.movies} seeAllHref={r.href} category={r.type === 'category' ? r.category : null} />
+            ))
           : SKELETON_ROWS.map((t) => <MovieRowSkeleton key={t} title={t} />)}
       </div>
     </>

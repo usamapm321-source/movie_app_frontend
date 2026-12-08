@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { ScraperPage } from './ScraperPage'
 import { MovieEditPage } from './MovieEditPage'
 import { MoviePage } from '@/pages/MoviePage'
-import { makeMovie, mockFetch, renderRoutes } from '@/test/utils'
+import { makeAdminMovie, makeMovie, mockFetch, renderRoutes } from '@/test/utils'
 
 const idleScraper = {
   is_running: false,
@@ -360,12 +360,13 @@ describe('ScraperPage', () => {
 
 describe('MovieEditPage Refresh stream and stream_ok states', () => {
   it('updates cached movie on 200 and surfaces toast errors on 502 and 422', async () => {
-    const movieBrokenStream = makeMovie({ tmdb_id: '42', title: 'Test Movie', m3u8_url: 'https://stale.example/x.m3u8', stream_ok: false })
-    const movieWithStream = makeMovie({ tmdb_id: '42', title: 'Test Movie', m3u8_url: 'https://cdn.example/fresh.m3u8', stream_ok: true })
+    const movieBrokenStream = makeAdminMovie({ tmdb_id: '42', title: 'Test Movie', m3u8_url: 'https://stale.example/x.m3u8', stream_ok: false })
+    const movieWithStream = makeAdminMovie({ tmdb_id: '42', title: 'Test Movie', m3u8_url: 'https://cdn.example/fresh.m3u8', stream_ok: true })
     let mode: '502' | '422' | '200' = '502'
 
     mockFetch((url, init) => {
-      if (url.pathname === '/api/movies/42') return { status: 200, body: movieBrokenStream }
+      if (url.pathname === '/api/admin/movies/42') return { status: 200, body: movieBrokenStream }
+      if (url.pathname === '/api/admin/categories') return { status: 200, body: { items: [] } }
       if (url.pathname === '/api/movies/facets') return { status: 200, body: { total: 1, sources: [], categories: [], genres: [] } }
       if (url.pathname === '/api/admin/movies/42/refresh-stream' && init.method === 'POST') {
         if (mode === '502') return { status: 502, body: { detail: 'Upstream stream source failed.' } }
@@ -392,8 +393,8 @@ describe('MovieEditPage Refresh stream and stream_ok states', () => {
     mode = '200'
     await userEvent.click(refreshBtn)
     expect(await screen.findByText('Stream refreshed.')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText('Available')).toBeInTheDocument())
-    expect(client.getQueryData(['movies', 'detail', '42'])).toMatchObject({ m3u8_url: 'https://cdn.example/fresh.m3u8', stream_ok: true })
+    await waitFor(() => expect(screen.getByText('Working')).toBeInTheDocument())
+    expect(client.getQueryData(['admin', 'movie', '42'])).toMatchObject({ m3u8_url: 'https://cdn.example/fresh.m3u8', stream_ok: true })
   })
 
   it('shows Not available to stream on public MoviePage when stream_ok is false', async () => {

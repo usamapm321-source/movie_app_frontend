@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LoginPage } from './LoginPage'
-import { RequireAdmin } from '@/routes/RequireAdmin'
+import { RequireAdmin, RequireSuperuser } from '@/routes/RequireAdmin'
+import { safeNext, SESSION_ENDED_MESSAGE } from '@/lib/redirect'
 import { mockFetch, renderRoutes } from '@/test/utils'
 
 const admin = { id: 1, email: 'admin@example.com', display_name: 'Ada', is_active: true, is_superuser: true, created_at: null, last_login_at: null }
@@ -27,6 +28,71 @@ describe('admin route guard', () => {
     expect(router.state.location.pathname).toBe('/admin/login')
     expect(router.state.location.search).toBe('?next=%2Fadmin%2Fmovies')
     expect(screen.queryByText('Movies content')).not.toBeInTheDocument()
+  })
+
+  it('validates safeNext so external or non-admin URLs fall back to /admin', () => {
+    expect(safeNext('/admin/categories/3?tab=excluded')).toBe('/admin/categories/3?tab=excluded')
+    expect(safeNext('https://evil.example/phish')).toBe('/admin')
+    expect(safeNext('//evil.example')).toBe('/admin')
+    expect(safeNext('/browse')).toBe('/admin')
+    expect(safeNext(null)).toBe('/admin')
+  })
+
+  it('shows unreachable server banner on network error without redirecting to login', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+    const { router } = renderRoutes(routes, '/admin/movies')
+    expect(await screen.findByText(/Can’t reach the server/)).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/admin/movies')
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  })
+
+  it('ends session cleanly and redirects to login with next when an admin call returns 401', async () => {
+    mockFetch((url) => {
+      if (url.pathname === '/api/auth/me') return { status: 200, body: admin }
+      if (url.pathname === '/api/admin/stats') return { status: 401, body: { detail: 'Session revoked' } }
+      return undefined
+    })
+
+    const { DashboardPage } = await import('./DashboardPage')
+    const protectedRoutes = [
+      { path: '/admin/login', element: <LoginPage /> },
+      {
+        path: '/admin',
+        element: <RequireAdmin />,
+        children: [{ index: true, element: <DashboardPage /> }],
+      },
+    ]
+
+    const { router } = renderRoutes(protectedRoutes, '/admin')
+    expect(await screen.findByRole('heading', { name: 'Admin sign in' })).toBeInTheDocument()
+    expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?next=%2Fadmin')
+  })
+
+  it('hides superuser navigation and guards superuser routes for regular admins', async () => {
+    const regular = { ...admin, is_superuser: false }
+    mockFetch((url) => (url.pathname === '/api/auth/me' ? { status: 200, body: regular } : undefined))
+    const roleRoutes = [
+      { path: '/admin/login', element: <LoginPage /> },
+      {
+        path: '/admin',
+        element: <RequireAdmin />,
+        children: [
+          { index: true, element: <p>Dashboard content</p> },
+          {
+            element: <RequireSuperuser />,
+            children: [{ path: 'admins', element: <p>Admins secret</p> }],
+          },
+        ],
+      },
+    ]
+
+    renderRoutes(roleRoutes, '/admin/admins')
+    expect(await screen.findByText('Superusers only')).toBeInTheDocument()
+    expect(screen.queryByText('Admins secret')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Administrators' })).not.toBeInTheDocument()
   })
 
   it('renders the dashboard for a valid server session', async () => {

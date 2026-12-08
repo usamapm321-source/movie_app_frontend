@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation, useRoutes, type Location, type RouteObject }
 import { vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/Toast'
 import type { Movie } from '@/types/movie'
+import type { AdminMovie } from '@/types/admin'
 
 function RoutesWithProbe({ routes, onLocation }: { routes: RouteObject[]; onLocation: (l: Location) => void }) {
   onLocation(useLocation())
@@ -78,6 +79,23 @@ export function makeMovie(overrides: Partial<Movie> = {}): Movie {
     trending_score: null,
     scraped_at: null,
     updated_at: null,
+    ...overrides,
+  }
+}
+
+export function makeAdminMovie(overrides: Partial<AdminMovie> = {}): AdminMovie {
+  return {
+    ...makeMovie(),
+    is_featured: false,
+    age_rating: '',
+    category_labels: [],
+    admin_notes: '',
+    edited_fields: [],
+    source_values: {},
+    category_links: [],
+    stream_failures: 0,
+    check_issues: null,
+    checked_at: null,
     ...overrides,
   }
 }

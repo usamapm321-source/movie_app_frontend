@@ -56,6 +56,9 @@ export function PublicLayout() {
             <NavLink to="/browse" className={navLink}>
               Browse
             </NavLink>
+            <NavLink to="/categories" className={navLink}>
+              Categories
+            </NavLink>
           </nav>
           <div className="ml-auto hidden items-center gap-2 md:flex">
             <SearchBox className="w-64 lg:w-80" />
@@ -81,6 +84,9 @@ export function PublicLayout() {
               </NavLink>
               <NavLink to="/browse" className={navLink}>
                 Browse
+              </NavLink>
+              <NavLink to="/categories" className={navLink}>
+                Categories
               </NavLink>
             </nav>
             <AccountLink className="-ml-1" />

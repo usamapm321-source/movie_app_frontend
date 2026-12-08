@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { VideoPlayer } from '@/components/player/VideoPlayer'
 import { Artwork } from '@/components/movies/Artwork'
 import { StaticMovieRow } from '@/components/movies/MovieRow'
+import { CategoryChip } from '@/components/movies/CategoryChip'
 import { Badge, EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback'
 import { Button, ButtonLink } from '@/components/ui/Button'
 import { categoryLabel, formatDate, formatRating, hasStream, sourceLabel } from '@/lib/format'
@@ -145,8 +146,24 @@ export function MoviePage() {
                   <Clock className="h-4 w-4" aria-hidden="true" /> {movie.runtime}
                 </span>
               ) : null}
+              {movie.age_rating?.trim() ? (
+                <span className="rounded border border-white/30 px-1.5 py-px text-xs font-semibold tracking-wide text-fg" title="Age rating">
+                  <span className="sr-only">Age rating </span>
+                  {movie.age_rating.trim()}
+                </span>
+              ) : null}
               <Badge>{sourceLabel(movie.source)}</Badge>
             </div>
+
+            {movie.category_labels?.length ? (
+              <ul className="mt-4 flex flex-wrap gap-2" aria-label="Categories">
+                {movie.category_labels.map((c) => (
+                  <li key={c.id}>
+                    <CategoryChip category={c} />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
             {movie.genres.length || movie.categories.length ? (
               <div className="mt-4 flex flex-wrap gap-2">
